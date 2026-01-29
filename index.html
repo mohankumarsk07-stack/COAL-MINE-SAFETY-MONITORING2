@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>COAL MINE SAFETY MONITORING USING IoT</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+:root{
+--safe-bg:linear-gradient(135deg,#020617,#020617);
+--danger-bg:linear-gradient(135deg,#7f1d1d,#020617);
+--glass:rgba(255,255,255,0.08);
+--green:#4ade80;
+--blue:#38bdf8;
+--red:#ef4444;
+}
+
+body{
+margin:0;
+font-family:'Segoe UI',Roboto;
+background:var(--safe-bg);
+color:white;
+display:flex;
+flex-direction:column;
+align-items:center;
+padding:20px;
+min-height:100vh;
+transition:background 1s;
+}
+
+h1 span{color:var(--green);}
+
+button{
+margin:15px;
+padding:10px 20px;
+border:none;
+border-radius:10px;
+font-weight:bold;
+cursor:pointer;
+background:#10b981;
+color:white;
+}
+
+.container{
+display:grid;
+grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+gap:15px;
+width:100%;
+max-width:1100px;
+}
+
+.box{
+background:var(--glass);
+border-radius:20px;
+padding:15px;
+text-align:center;
+backdrop-filter:blur(12px);
+}
+
+.label{
+font-size:0.75rem;
+letter-spacing:1px;
+color:#a7f3d0;
+}
+
+.value{
+font-size:1.6rem;
+font-weight:bold;
+}
+
+.status{
+font-size:1.5rem;
+font-weight:bold;
+margin-top:10px;
+}
+
+.safe{color:var(--green);}
+.danger{color:var(--red);}
+
+.graphs{
+display:grid;
+grid-template-columns:repeat(auto-fit,minmax(320px,1fr));
+gap:20px;
+width:100%;
+max-width:1100px;
+margin-top:30px;
+}
+
+.chart-box{
+background:var(--glass);
+border-radius:20px;
+padding:10px;
+height:260px;
+}
+</style>
+</head>
+
+<body>
+
+<h1>⛏️ <span>COAL MINE MONITORING</span> USING IoT</h1>
+
+<button onclick="downloadCSV()">⬇ DOWNLOAD HISTORY</button>
+
+<!-- LIVE VALUES -->
+<div class="container">
+
+<div class="box">
+<div class="label">GAS LEVEL</div>
+<div class="value"><span id="gas">--</span></div>
+</div>
+
+<div class="box">
+<div class="label">TEMPERATURE</div>
+<div class="value"><span id="temp">--</span> °C</div>
+</div>
+
+<div class="box">
+<div class="label">HUMIDITY</div>
+<div class="value"><span id="hum">--</span> %</div>
+</div>
+
+<div class="box">
+<div class="label">MINE STATUS</div>
+<div id="status" class="status">--</div>
+</div>
+
+</div>
+
+<!-- GRAPHS -->
+<div class="graphs">
+<div class="chart-box"><canvas id="gasChart"></canvas></div>
+<div class="chart-box"><canvas id="tempChart"></canvas></div>
+<div class="chart-box"><canvas id="humChart"></canvas></div>
+</div>
+
+<script>
+// 🔐 BLYNK TOKEN
+const token = "y4RrZbwp3qKJtiLBiiPMS3iqFlcNBJ_v";
+const baseURL = "https://blynk.cloud/external/api/get?token="+token;
+
+let history={time:[],gas:[],temp:[],hum:[],status:[]};
+
+// Chart Function
+function makeChart(id,label,color,max){
+return new Chart(document.getElementById(id),{
+type:'line',
+data:{labels:history.time,datasets:[{
+label:label,
+data:[],
+borderColor:color,
+backgroundColor:color+'22',
+fill:true,
+tension:0.4
+}]},
+options:{
+responsive:true,
+maintainAspectRatio:false,
+scales:{y:{min:0,max:max}}
+}
+});
+}
+
+let gasChart  = makeChart("gasChart","Gas Level","#f97316",800);
+let tempChart = makeChart("tempChart","Temperature °C","#fb7185",60);
+let humChart  = makeChart("humChart","Humidity %","#38bdf8",100);
+
+async function update(){
+try{
+const [v0,v1,v2,v3] = await Promise.all([
+fetch(baseURL+"&V0").then(r=>r.text()),
+fetch(baseURL+"&V1").then(r=>r.text()),
+fetch(baseURL+"&V2").then(r=>r.text()),
+fetch(baseURL+"&V3").then(r=>r.text())
+]);
+
+let gasVal = Number(v0);
+let tempVal = Number(v1);
+let humVal  = Number(v3);
+
+gas.innerText = gasVal.toFixed(0);
+temp.innerText = tempVal.toFixed(1);
+hum.innerText  = humVal.toFixed(1);
+
+// 🏭 MINE STATUS (ONLY FROM V2)
+if(v2.trim() === "DANGER"){
+status.innerText = "⚠️ DANGER";
+status.className = "status danger";
+document.body.style.background = "var(--danger-bg)";
+document.querySelector("h1 span").style.color = "var(--red)";
+}else{
+status.innerText = "✅ SAFE";
+status.className = "status safe";
+document.body.style.background = "var(--safe-bg)";
+document.querySelector("h1 span").style.color = "var(--green)";
+}
+
+// Save History
+let t=new Date().toLocaleTimeString();
+history.time.push(t);
+history.gas.push(gasVal);
+history.temp.push(tempVal);
+history.hum.push(humVal);
+history.status.push(v2.trim());
+
+if(history.time.length>30){
+history.time.shift();
+history.gas.shift();
+history.temp.shift();
+history.hum.shift();
+history.status.shift();
+}
+
+// Update Charts
+gasChart.data.datasets[0].data = history.gas;
+tempChart.data.datasets[0].data = history.temp;
+humChart.data.datasets[0].data = history.hum;
+
+gasChart.update();
+tempChart.update();
+humChart.update();
+
+}catch(e){
+console.log("Error fetching data");
+}
+}
+
+// CSV DOWNLOAD
+function downloadCSV(){
+let csv="Time,Gas,Temperature,Humidity,MineStatus\n";
+history.time.forEach((t,i)=>{
+csv+=`${t},${history.gas[i]},${history.temp[i]},${history.hum[i]},${history.status[i]}\n`;
+});
+let a=document.createElement("a");
+a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
+a.download="Coal_Mine_History.csv";
+a.click();
+}
+
+setInterval(update,4000);
+update();
+</script>
+
+</body>
+</html>
